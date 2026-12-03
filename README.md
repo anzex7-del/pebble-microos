@@ -60,7 +60,7 @@ Read [hardware and build instructions](docs/HARDWARE_AND_BUILD.md) before any ph
 | Persistence | Browser local storage | Versioned CRC save + Tuya KV adapter, untested on flash |
 | Screen rest | Dark preview | Black screen only; not deep sleep |
 | Wi-Fi / BLE | Studio BLE settings bridge; no radio simulation | Station connection / companion service; hardware testing pending |
-| Pet sounds | Device only | Feed, Pat and Nap/Wake chirps with a saved mute setting; physical playback pending |
+| Pet sounds | Device only | Feed, Pat and Nap/Wake chirps. Settings → Sound has a test button, saved volume and mute. Physical playback pending. |
 | IMU motion, battery percentage, OTA | Not simulated as working | Not implemented |
 
 Browser and native UI are separate implementations. Matching core behaviors have tests in both; this is not a pixel-identical emulator of the firmware. Progress is not synchronized between the browser and hardware.
@@ -95,7 +95,7 @@ The core tests use AddressSanitizer and UndefinedBehaviorSanitizer. The preview 
 
 No pet death, paid resurrection, compulsory daily streaks, account signup, recording or cloud dependency. A completed focus session of at least five minutes awards 25 sparks. Games award smaller amounts. Each 100 sparks advances a level. Care keeps the pet comfortable without awarding farmable focus credit.
 
-The native timer is intentionally session-only until RTC restore and wake behavior are validated. Unexpected power loss can lose up to 30 seconds of pet changes; Style → Save pet queues a save after one quiet second. Network operations can delay queued writes; wait for them to finish before powering down. A timer cannot currently wake the board or sound an alarm. Do not use this prototype as a critical alarm.
+The native timer is intentionally session-only until RTC restore and wake behavior are validated. Unexpected power loss can lose up to 30 seconds of pet changes; Settings → Save pet queues a save after one quiet second. Network operations can delay queued writes; wait for them to finish before powering down. A timer cannot currently wake the board or sound an alarm. Do not use this prototype as a critical alarm.
 
 ## Sources and reuse
 

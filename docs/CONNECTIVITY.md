@@ -26,7 +26,11 @@ A remembered credential is stored in device KV using the application key. This i
 
 ## Send a design over USB
 
-Plug a data cable into a running Pebble, close the flashing tool and serial monitor, and open Pet Studio in desktop Chrome or Edge. Choose **Connect via USB**, select the WCH/CH342 download channel (port A), then **Send this design**. The Studio confirms each design setting after the firmware applies it. If the board restarts when the port opens, wait for Home and reconnect. The second serial channel carries diagnostic logs. Bluetooth remains available for designs, pats and clock sync.
+Connect a USB data cable and wait for Pebble Home. Close the flashing tool and serial monitor. In desktop Chrome or Edge, open Pet Studio, choose **Connect via USB**, and select the CH342 download channel (A). If your system shows two similar port names, use the port you used to flash the QIO image. Once connected, choose **Send this design**. Studio confirms each setting after the firmware applies it.
+
+If Studio receives serial data without a Pebble reply, check which port you selected. Channel B carries diagnostic logs. If the port stays silent, check that Pebble is running firmware with the UART receive fix. Build 9 can time out even on channel A. If opening the port restarts the board, leave it open while Studio retries the handshake.
+
+Channel A connects to UART0 on GPIO10 (RX) and GPIO11 (TX). Its DTR and RTS lines drive the board’s reset circuit. Studio releases both after opening the port. The firmware uses Tuya’s buffered UART driver to enable the receive interrupt at 115200 baud, 8N1. [Waveshare schematic](https://files.waveshare.com/wiki/T5-E1-Touch-AMOLED-1.75/T5-E1-Touch-AMOLED-1.75_schematic.pdf) · [Pinned Tuya UART driver](https://github.com/tuya/TuyaOpen/blob/cc6b7cdc35f0168186859c02b4979e9580b3a760/src/tuya_service/tal_driver/uart/tal_uart.c)
 
 ## Send a pet from Studio
 

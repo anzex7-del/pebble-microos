@@ -85,11 +85,11 @@ Touch polling is 16 ms and the display refresh target is 33 ms; these are config
 
 ## Device controls
 
-In **Apps → Style → Controls**, use **Dimmer** and **Brighter** to adjust the AMOLED from 10% to 100%. Tap **PWR** or **KEY** to cycle its short-press action through Off, Home, Apps, Clock and Dice. PWR starts at Home and KEY at Apps. Holding PWR for three seconds invokes the board’s power-off function. Brightness and shortcuts save automatically with the existing delayed settings save.
+Swipe left on the main face or tap **Settings**. Swipe right from Settings to return to your pet. In **Settings → Controls**, use **Dimmer** and **Brighter** to adjust the AMOLED from 10% to 100%. Tap **PWR** or **KEY** to cycle its short-press action through Off, Home, Apps, Clock and Dice. PWR starts at Home and KEY at Apps. Holding PWR for three seconds invokes the board’s power-off function. Brightness and shortcuts save automatically with the existing delayed settings save.
 
-**Style → Rename** and the Wi-Fi join form share an on-screen QWERTY keyboard. Tap **Y-P** or **Q-T** to switch between the two halves, **ABC** for capitals, or **123** for numbers and symbols. On the Wi-Fi form, **Next** accepts the network name, **Done** accepts the password and **Connect** starts the connection. In **Apps → Tools → Dice**, the die bounces through several faces and settles on the result. Turning motion off in Style shows the final face immediately.
+**Settings → Rename** and the Wi-Fi join form share an on-screen QWERTY keyboard. Tap **Y-P** or **Q-T** to switch between the two halves, **ABC** for capitals, or **123** for numbers and symbols. On the Wi-Fi form, **Next** accepts the network name, **Done** accepts the password and **Connect** starts the connection. In **Apps → Tools → Dice**, the die bounces through several faces and settles on the result. Turning motion off in Settings shows the final face immediately.
 
-**Apps → Style → Pet sounds** mutes or enables the short speaker reactions for Feed, Pat and Nap/Wake. Turning sound on previews a chirp. Pebble queues audio outside the touch thread. A delayed chirp expires so a Wi-Fi scan does not produce a burst of old sounds.
+In **Settings → Sound**, adjust volume in 20% steps, mute the pet or tap **Test sound** to play a chirp through the speaker socket. Volume starts at 80%. Pebble remembers volume and mute independently. Feed, Pat and Nap/Wake share this setting and can play during Wi-Fi scans.
 
 ## Device acceptance checklist
 

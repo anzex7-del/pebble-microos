@@ -8,7 +8,7 @@ Pet Studio: https://anzex7-del.github.io/pebble-microos/
 Simulator: https://anzex7-del.github.io/pebble-microos/demo/
 
 ## Delivery and device feedback
-- Preview version **0.3.0-preview.1**. The latest numbered binary is on [GitHub Releases](https://github.com/anzex7-del/pebble-microos/releases). The owner tested build 8 and reported small keys.
+- Preview version **0.3.0-preview.1**. The latest numbered binary is on [GitHub Releases](https://github.com/anzex7-del/pebble-microos/releases). The owner tested build 9 and reported a USB handshake timeout and silent pet reactions.
 - Build 8 baseline: https://github.com/anzex7-del/pebble-microos/releases/tag/preview-build-8
 - Build 8 exact-target run: Actions run **45166609546**, source **6391194d0db93328e396ee219d74a3310ab9491a**.
 - Flash file: **pebble_microos_QIO_1.0.0.bin**. The SDK filename suffix is not the app version.
@@ -30,7 +30,7 @@ Clock loses time on cold boot until resynced. Hardware RTC, deep sleep, battery 
 - TuyaOpen pinned at `cc6b7cdc35f0168186859c02b4979e9580b3a760`.
 
 ## Next step
-For the keyboard, sound and USB update, verify the larger keys on the round display, each care chirp and mute across reboot, then apply a design through USB channel A. Roll the die and repeat the taps and animations that previously glitched. Wi-Fi join/time sync and BLE design/time/pat, reconnect and expiry still need device feedback. Do not describe an untested feature as hardware-validated.
+The follow-up changes UART0 receive handling, moves audio off the radio worker, adds saved volume and a speaker test, and links the pet face and Settings with a horizontal swipe. On the device, apply a design over USB channel A, play Settings → Sound → Test sound at two volumes, then mute and reboot. Swipe starting on a care button and check that it changes pages without caring for the pet. Also repeat the taps and animations that previously glitched. GPS/Find My is deferred.
 
 Studio desktop/mobile layouts and reactions were checked. After the Pages asset fingerprinting change (`c2aa823`), a live Edge check of `studio.js?v=5e8693f66d74` exported 1080×1350 PNGs for Moss/Happy and Lilac/Loved. Both showed the bunny’s inner ear and cream belly, with the selected body color and reaction-specific cheeks. Core sanitizer tests, eight Python tests and mocked browser/BLE tests passed in their respective local/CI checks.
 

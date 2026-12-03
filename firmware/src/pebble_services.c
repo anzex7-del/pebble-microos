@@ -11,7 +11,8 @@
 #include <string.h>
 
 static MUTEX_HANDLE lock;
-static THREAD_HANDLE worker;
+static THREAD_HANDLE worker, speaker_worker;
+static SEM_HANDLE speaker_wakeup;
 static pb_services_status status;
 static bool storage_ok, scan_requested, join_requested, off_requested, forget_requested, sync_requested;
 static bool ble_wanted, ble_initialized, ble_ready, ble_advertising, save_pending, remember_pending;
@@ -21,7 +22,9 @@ static unsigned queue_head, queue_count;
 static pb_command queue[8];
 static TAL_BLE_PEER_INFO_T peer;
 static char pending_reply[21];
-static uint32_t save_tick, sound_tick;
+static uint32_t save_tick;
+static unsigned pending_volume;
+static bool cancel_playback;
 static int pending_sound = -1;
 static uint8_t saved_pet[PB_SAVE_SIZE], previous_pet[PB_SAVE_SIZE];
 static pb_preferences saved_preferences, previous_preferences;
@@ -84,9 +87,55 @@ void pb_services_save(const pb_state *state, const pb_preferences *preferences, 
     uint8_t data[PB_SAVE_SIZE]; pb_save(state,data);
     take(); memcpy(saved_pet,data,sizeof(data)); saved_preferences=*preferences; saved_controls=*controls; save_pending=true; save_tick=millis(); give();
 }
-void pb_services_sound(int reaction) {
+static bool sound_cancelled(void)
+{
+    take();
+    bool cancelled = cancel_playback;
+    give();
+    return cancelled;
+}
+
+static void run_speaker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        tal_semaphore_wait(speaker_wakeup, SEM_WAIT_FOREVER);
+        take();
+        int reaction = pending_sound;
+        unsigned volume = pending_volume;
+        pending_sound = -1;
+        cancel_playback = false;
+        give();
+        if (reaction < 0) continue;
+
+        bool played = pb_sound_play((unsigned)reaction, volume, sound_cancelled);
+        take();
+        status.sound_failed = !played && !cancel_playback;
+        status.sound_busy = pending_sound >= 0;
+        status.generation++;
+        give();
+    }
+}
+
+void pb_services_sound(int reaction, unsigned volume)
+{
     if (!lock) return;
-    take(); pending_sound = reaction; sound_tick = millis(); give();
+    take();
+    if (reaction < 0) {
+        pending_sound = -1;
+        cancel_playback = true;
+        status.sound_busy = false;
+    } else if (speaker_wakeup) {
+        pending_sound = reaction;
+        pending_volume = volume;
+        status.sound_busy = true;
+        status.sound_failed = false;
+        tal_semaphore_post(speaker_wakeup);
+    } else {
+        status.sound_failed = true;
+    }
+    status.generation++;
+    give();
 }
 void pb_services_scan(void) { if(lock) { take(); scan_requested=true; status.wifi_on=true; status.scanning=true; give(); } }
 bool pb_services_connect(const char *ssid, const char *password, bool remember) {
@@ -198,18 +247,12 @@ static void run_services(void *arg) {
         bool scan,join,off,forget,sync,save,remember; wifi_credentials next; pb_controls_settings controls; pb_preferences preferences; uint8_t pet[PB_SAVE_SIZE];
         take();
         now=millis();
-        int sound = now - sound_tick < 400 ? pending_sound : -1;
-        pending_sound = -1;
         clock_ms+=(uint32_t)(now-clock_tick); clock_tick=now;
         scan=scan_requested; scan_requested=false; join=join_requested; join_requested=false;
         off=off_requested; off_requested=false; forget=forget_requested; forget_requested=false;
         sync=sync_requested; sync_requested=false; save=save_pending && (uint32_t)(now-save_tick)>=1000; if(save) save_pending=false;
         next=pending_credentials; if(join) memset(pending_credentials.password,0,sizeof(pending_credentials.password)); remember=remember_pending; preferences=saved_preferences; controls=saved_controls; memcpy(pet,saved_pet,sizeof(pet));
         give();
-        if (sound >= 0) {
-            bool played = pb_sound_play((unsigned)sound);
-            take(); status.sound_failed = !played; give();
-        }
         if(save&&storage_ok) {
             bool ok=true;
             if(memcmp(pet,previous_pet,sizeof(pet))) { ok=(tal_kv_set("pebble.v1",pet,sizeof(pet))==OPRT_OK); if(ok) memcpy(previous_pet,pet,sizeof(pet)); }
@@ -254,7 +297,7 @@ static void run_services(void *arg) {
     }
 }
 void pb_services_init(pb_state *state, pb_preferences *preferences, pb_controls_settings *controls) {
-    *controls = (pb_controls_settings){.brightness = 80, .shortcut = {PB_SHORTCUT_HOME, PB_SHORTCUT_APPS}};
+    *controls = (pb_controls_settings){.brightness = 80, .sound_volume = PB_VOLUME_DEFAULT, .shortcut = {PB_SHORTCUT_HOME, PB_SHORTCUT_APPS}};
     memset(&status,0,sizeof(status)); memset(preferences,0,sizeof(*preferences));
     preferences->version=1; copy_text(preferences->name,sizeof(preferences->name),PB_PET_NAME);
     preferences->eyes=PB_EYE_STYLE; preferences->focus_minutes=PB_FOCUS_MINUTES; preferences->timezone_minutes=240;
@@ -273,10 +316,13 @@ void pb_services_init(pb_state *state, pb_preferences *preferences, pb_controls_
         }
         if (tal_kv_get("pebble.controls.v1", &data, &size) == OPRT_OK) {
             pb_controls_settings loaded = *controls;
-            if (size == sizeof(loaded) || size == offsetof(pb_controls_settings, sound_muted)) {
+            if (size == sizeof(loaded) || size == offsetof(pb_controls_settings, sound_volume) ||
+                size == offsetof(pb_controls_settings, sound_muted)) {
                 memcpy(&loaded, data, size);
                 if (loaded.brightness >= PB_BRIGHTNESS_MIN && loaded.brightness <= PB_BRIGHTNESS_MAX &&
-                    loaded.shortcut[PB_PWR] < PB_SHORTCUT_COUNT && loaded.shortcut[PB_KEY] < PB_SHORTCUT_COUNT && loaded.sound_muted <= 1)
+                    loaded.shortcut[PB_PWR] < PB_SHORTCUT_COUNT && loaded.shortcut[PB_KEY] < PB_SHORTCUT_COUNT && loaded.sound_muted <= 1 &&
+                    loaded.sound_volume >= PB_VOLUME_STEP && loaded.sound_volume <= PB_VOLUME_MAX &&
+                    loaded.sound_volume % PB_VOLUME_STEP == 0)
                     *controls = loaded;
             }
             tal_kv_free(data);
@@ -294,5 +340,14 @@ void pb_services_init(pb_state *state, pb_preferences *preferences, pb_controls_
     clock_tick=millis(); tal_sw_timer_init(); tal_workq_init();
     THREAD_CFG_T config={0}; config.stackDepth=8192; config.priority=THREAD_PRIO_1; config.thrdname="pebble_io";
     status.ready=(tal_thread_create_and_start(&worker,NULL,NULL,run_services,NULL,&config)==OPRT_OK);
+    config.stackDepth = 4096;
+    config.thrdname = "pebble_sound";
+    if (tal_semaphore_create_init(&speaker_wakeup, 0, 1) != OPRT_OK) {
+        speaker_wakeup = NULL;
+    } else if (tal_thread_create_and_start(&speaker_worker, NULL, NULL, run_speaker, NULL, &config) != OPRT_OK) {
+        tal_semaphore_release(speaker_wakeup);
+        speaker_wakeup = NULL;
+    }
+    if (!speaker_wakeup) status.sound_failed = true;
     if(!status.ready) wifi_message("Background services failed");
 }

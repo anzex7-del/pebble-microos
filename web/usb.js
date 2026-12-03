@@ -25,6 +25,7 @@ function createPebbleUsb(serial, onDisconnect = () => {}) {
       while (!s.closing) {
         const {value, done} = await s.reader.read();
         if (done) break;
+        if (value.length) s.received = true;
         for (const byte of value) {
           if (byte === 10) {
             if (!discard && s.pending) {
@@ -48,7 +49,7 @@ function createPebbleUsb(serial, onDisconnect = () => {}) {
     let timer;
     const reply = new Promise((resolve, reject) => {
       s.pending = {expected, resolve, reject};
-      timer = setTimeout(() => reject(new DOMException('No reply from Pebble. Select download port A and close other serial tools.', 'TimeoutError')), timeout);
+      timer = setTimeout(() => reject(new DOMException('Pebble did not confirm the request in time.', 'TimeoutError')), timeout);
     });
     try {
       await Promise.all([s.writer.write(encoder.encode(line + '\n')), reply]);
@@ -58,8 +59,10 @@ function createPebbleUsb(serial, onDisconnect = () => {}) {
     if (!serial || session) throw new Error('Use desktop Chrome or Edge with a USB data cable.');
     const port = await serial.requestPort({filters:[{usbVendorId:0x1a86}]});
     await port.open({baudRate:115200, flowControl:'none'});
-    const s = {port};
+    const s = {port, received:false};
     try {
+      // Channel A uses DTR0 and RTS0 to drive RESET. Release both together.
+      await port.setSignals({dataTerminalReady:false, requestToSend:false});
       s.reader = port.readable.getReader();
       s.writer = port.writable.getWriter();
       session = s;
@@ -68,7 +71,14 @@ function createPebbleUsb(serial, onDisconnect = () => {}) {
       // port while it boots. Settings are never automatically retried.
       for (let attempt = 1; ; ++attempt) {
         try { await exchange(s, 'PEBBLE HELLO 1', 'PEBBLE READY 1', 1200); break; }
-        catch (error) { if (error.name !== 'TimeoutError' || attempt >= 6 || s.closing) throw error; }
+        catch (error) {
+          if (error.name !== 'TimeoutError' || s.closing) throw error;
+          if (attempt === 6) {
+            throw new Error(s.received
+              ? 'Serial data arrived without a Pebble reply. Select the CH342 download channel A. Channel B carries logs.'
+              : 'The selected port stayed silent. Wait for Pebble Home, select the CH342 download channel A, and check that the USB firmware fix is installed.');
+          }
+        }
       }
       s.ready = true;
     } catch (error) { await close(s); throw error; }

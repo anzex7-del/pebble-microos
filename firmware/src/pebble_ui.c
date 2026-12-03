@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { HOME, APPS, FOCUS, GAMES, TTT, MEMORY, CATCH, STOPWATCH, BREATHE, DICE, SETTINGS, REST, CLOCK, CLOCK_SET, TOOLS, CONNECT, WIFI, WIFI_JOIN, BLUETOOTH, DEVICE, RENAME };
+enum { HOME, APPS, FOCUS, GAMES, TTT, MEMORY, CATCH, STOPWATCH, BREATHE, DICE, SETTINGS, REST, CLOCK, CLOCK_SET, TOOLS, CONNECT, WIFI, WIFI_JOIN, BLUETOOTH, DEVICE, RENAME, SOUND };
 static pb_state s;
 static pb_preferences preferences;
 static pb_controls_settings controls;
@@ -34,7 +34,10 @@ static lv_obj_t *editor, *editor_input, *editor_hint, *keyboard;
 static char selected_ssid[33];
 static unsigned listed_count;
 static bool listed_scanning;
-static int cached_eyes=-1, cached_love=-1, cached_theme=-1, cached_target=-2;
+static lv_point_t swipe_start;
+static bool swipe_dragged;
+enum { PET_Y = 97, REACTION_MS = 2400 };
+static int cached_pet_y, cached_eyes=-1, cached_love=-1, cached_theme=-1, cached_target=-2;
 static uint32_t accent(void) { static const uint32_t c[]={0xbfe6a0,0xa4d6f2,0xfac6b1,0xd0bbf3}; return c[s.pet.theme%4]; }
 static void text_if_changed(lv_obj_t *object,const char *text) { if(object&&strcmp(lv_label_get_text(object),text)) lv_label_set_text(object,text); }
 static void button_text(lv_obj_t *button,const char *text) { if(button) text_if_changed(lv_obj_get_child(button,0),text); }
@@ -51,6 +54,29 @@ static lv_obj_t *label_at(lv_obj_t *parent,const char *text,int x,int y,int w,co
 static lv_obj_t *label(const char *text,int x,int y,int w) { return label_at(root,text,x,y,w,&lv_font_montserrat_20,0xf3f3ed); }
 static lv_obj_t *small(const char *text,int x,int y,int w) { return label_at(root,text,x,y,w,&lv_font_montserrat_16,0xabb7aa); }
 static void head(const char *name) { title=label(name,85,47,296); }
+/* Keep the original touch target until release, even when the finger crosses a button.
+ * Resetting the input during RELEASED suppresses LVGL's subsequent CLICKED event. */
+static void page_swipe(lv_event_t *e) {
+    if (page != HOME && page != SETTINGS) return;
+    lv_indev_t *input = lv_indev_active();
+    if (!input || lv_indev_get_type(input) != LV_INDEV_TYPE_POINTER) return;
+    lv_point_t point;
+    lv_indev_get_point(input, &point);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) {
+        swipe_start = point;
+        swipe_dragged = false;
+        return;
+    }
+    int dx = point.x - swipe_start.x, dy = point.y - swipe_start.y;
+    if (abs(dx) >= 24 || abs(dy) >= 24) swipe_dragged = true;
+    if (code != LV_EVENT_RELEASED || !swipe_dragged) return;
+    if (abs(dx) >= 55 && abs(dx) > 2 * abs(dy)) {
+        if (page == HOME && dx < 0) requested_page = SETTINGS;
+        if (page == SETTINGS && dx > 0) requested_page = HOME;
+    }
+    lv_indev_reset(input, NULL);
+}
 static void nav(lv_event_t *e) { requested_page=(int)(intptr_t)lv_event_get_user_data(e); }
 static lv_obj_t *button_in(lv_obj_t *parent,const char *text,int x,int y,int w,int h,lv_event_cb_t callback,int value) {
     lv_obj_t *o=lv_button_create(parent); lv_obj_set_pos(o,x,y); lv_obj_set_size(o,w,h);
@@ -67,8 +93,8 @@ static void back(int target) { button("Back",173,385,120,44,nav,target); }
 static void save_pet(void) { pb_services_save(&s,&preferences,&controls); }
 static void care(lv_event_t *e) {
     int action=(int)(intptr_t)lv_event_get_user_data(e); pb_care(&s,(unsigned)action);
-    if (!controls.sound_muted) pb_services_sound(action);
-    mood=action==0?1:action==1?2:0; mood_until=lv_tick_get()+2400; last_refresh=0; save_pet();
+    if (!controls.sound_muted) pb_services_sound(action, controls.sound_volume);
+    mood=action==0?1:action==1?2:0; mood_until=lv_tick_get()+REACTION_MS; last_refresh=0; save_pet();
 }
 static void timer_set(lv_event_t *e) { pb_timer_start(&s,(uint32_t)(uintptr_t)lv_event_get_user_data(e)); last_refresh=0; }
 static void timer_toggle(lv_event_t *e) { (void)e; if(s.timer.remaining) s.timer.running=!s.timer.running; last_refresh=0; }
@@ -155,9 +181,20 @@ static void motion_toggle(lv_event_t *e) { (void)e; motion=!motion; last_refresh
 static void sound_toggle(lv_event_t *e) {
     (void)e;
     controls.sound_muted = !controls.sound_muted;
-    pb_services_sound(controls.sound_muted ? -1 : 1);
+    if (controls.sound_muted) pb_services_sound(-1, controls.sound_volume);
     save_pet();
     last_refresh = 0;
+}
+static void change_volume(lv_event_t *e) {
+    int volume = controls.sound_volume + (int)(intptr_t)lv_event_get_user_data(e);
+    if (volume < PB_VOLUME_STEP || volume > PB_VOLUME_MAX) return;
+    controls.sound_volume = (uint8_t)volume;
+    save_pet();
+    last_refresh = 0;
+}
+static void test_sound(lv_event_t *e) {
+    (void)e;
+    if (!controls.sound_muted) pb_services_sound(1, controls.sound_volume);
 }
 static void save_click(lv_event_t *e) { (void)e; save_pet(); text_if_changed(status_label,"Save queued"); }
 static void wifi_scan(lv_event_t *e) { (void)e; pb_services_scan(); }
@@ -176,7 +213,7 @@ static void clock_adjust(lv_event_t *e) { int n=(int)(intptr_t)lv_event_get_user
 static void clock_set(lv_event_t *e) { (void)e; pb_services_set_time((uint64_t)(86400+manual_hour*3600+manual_minute*60-preferences.timezone_minutes*60),false); requested_page=CLOCK; }
 
 static void make_pet(void) {
-    pet_group=lv_obj_create(root); lv_obj_remove_style_all(pet_group); lv_obj_set_pos(pet_group,110,104); lv_obj_set_size(pet_group,246,182);
+    pet_group=lv_obj_create(root); lv_obj_remove_style_all(pet_group); lv_obj_set_pos(pet_group,110,PET_Y); lv_obj_set_size(pet_group,246,182);
     lv_obj_remove_flag(pet_group,LV_OBJ_FLAG_SCROLLABLE); lv_obj_add_flag(pet_group,LV_OBJ_FLAG_CLICKABLE); lv_obj_add_event_cb(pet_group,care,LV_EVENT_CLICKED,(void *)1);
     uint32_t c=accent();
     shape(pet_group,39,4,43,72,22,c); shape(pet_group,164,4,43,72,22,c);
@@ -194,20 +231,38 @@ static void make_pet(void) {
     pet_mouth=lv_line_create(pet_group); lv_line_set_points(pet_mouth,smile,5); lv_obj_set_pos(pet_mouth,114,103); lv_obj_set_style_line_width(pet_mouth,3,0); lv_obj_set_style_line_color(pet_mouth,lv_color_hex(0x23332b),0); lv_obj_set_style_line_rounded(pet_mouth,true,0);
     pet_extra=label_at(pet_group,"",180,15,60,&lv_font_montserrat_20,0xf8d59a);
 }
+static bool pet_reacting(uint32_t now) {
+    uint32_t remaining = mood_until - now;
+    return remaining > 0 && remaining <= REACTION_MS;
+}
 static void animate_pet(uint32_t now) {
     if(!pet_group) return;
-    bool sleeping=s.pet.sleeping, reacting=(int32_t)(mood_until-now)>0;
-    int phase=(int)(now%3200)/400, bob=motion?(phase<4?phase:7-phase):0;
-    if(reacting&&!sleeping&&motion) bob=(int)(now%400)/100<2?-3:1;
-    lv_obj_set_y(pet_group,104+bob);
-    bool blink=motion&&(now%4600>4450);
-    int height=sleeping||blink?5:preferences.eyes==1?17:33;
+    bool sleeping=s.pet.sleeping, reacting=pet_reacting(now);
+    int bob = 0;
+    if (motion) {
+        unsigned period = reacting && !sleeping ? 600 : 3000;
+        unsigned phase = reacting && !sleeping ? REACTION_MS - (mood_until - now) : now;
+        int angle = (int)((phase % period) * 360 / period);
+        int amplitude = reacting && !sleeping ? 4 : sleeping ? 1 : 2;
+        bob = (lv_trigo_cos(angle) - LV_TRIGO_SIN_MAX) * amplitude / LV_TRIGO_SIN_MAX;
+    }
+    if (cached_pet_y != PET_Y + bob) {
+        cached_pet_y = PET_Y + bob;
+        lv_obj_set_y(pet_group, cached_pet_y);
+    }
+    int open_height = preferences.eyes == 1 ? 17 : 33;
+    unsigned blink_phase = now % 4600;
+    int height = sleeping ? 5 : open_height;
+    if (!sleeping && motion && blink_phase < 200) {
+        int opening = abs((int)blink_phase - 100);
+        height = 5 + (open_height - 5) * opening / 100;
+    }
     int appearance=height*4+preferences.eyes, love=reacting&&mood==2;
     if(cached_eyes!=appearance) {
         for(int i=0;i<2;i++) {
             lv_obj_set_height(pet_eyes[i],height); lv_obj_set_y(pet_eyes[i],81-height/2);
             lv_obj_set_style_radius(pet_eyes[i],preferences.eyes==2?4:12,0);
-            show(pet_glints[i],!sleeping&&!blink&&preferences.eyes!=1);
+            show(pet_glints[i],height>=16&&preferences.eyes!=1);
         }
         cached_eyes=appearance;
     }
@@ -345,18 +400,34 @@ static void make_wifi_form(void) {
 static void render(void) {
     live=sub=status_label=aux_label=title=pet_group=pet_body=pet_mouth=pet_extra=NULL;
     memset(cells,0,sizeof(cells)); memset(actions,0,sizeof(actions)); memset(bars,0,sizeof(bars));
+    cached_pet_y = PET_Y;
     cached_eyes=cached_love=cached_theme=-1; cached_target=-2;
     editor = editor_input = editor_hint = keyboard = NULL;
     rolling = false;
     lv_obj_clean(root); lv_obj_set_style_bg_color(root,lv_color_hex(0x0b1410),0); lv_obj_set_style_text_font(root,&lv_font_montserrat_20,0);
     char b[100];
     switch(page) {
-    case HOME:
-        status_label=small("",120,29,226); title=label(preferences.name,110,56,246); sub=small("",100,84,266); make_pet();
-        live=small("",70,287,326);
-        for(int i=0;i<3;i++) { bars[i]=lv_bar_create(root); lv_obj_set_pos(bars[i],90+i*100,314); lv_obj_set_size(bars[i],86,5); lv_obj_set_style_bg_color(bars[i],lv_color_hex(accent()),LV_PART_INDICATOR); }
-        actions[0]=button("Feed",83,331,94,47,care,0); actions[1]=button("Pat",186,331,94,47,care,1); actions[2]=button("Nap",289,331,94,47,care,2);
-        primary(button("Apps",166,391,134,40,nav,APPS)); break;
+    case HOME: {
+        title = label("", 83, 28, 300);
+        sub = small("", 88, 76, 290);
+        make_pet();
+        live = small("", 60, 269, 346);
+        const char *needs[] = {"Food", "Joy", "Energy"};
+        for (int i = 0; i < 3; i++) {
+            int x = 90 + i * 100;
+            small(needs[i], x, 295, 86);
+            bars[i] = lv_bar_create(root);
+            lv_obj_set_pos(bars[i], x, 317);
+            lv_obj_set_size(bars[i], 86, 5);
+            lv_obj_set_style_bg_color(bars[i], lv_color_hex(accent()), LV_PART_INDICATOR);
+        }
+        actions[0] = button("Feed", 85, 331, 92, 44, care, 0);
+        actions[1] = button("Pat", 187, 331, 92, 44, care, 1);
+        actions[2] = button("Nap", 289, 331, 92, 44, care, 2);
+        primary(button("Apps", 116, 384, 112, 44, nav, APPS));
+        button("Settings", 238, 384, 112, 44, nav, SETTINGS);
+        break;
+    }
     case APPS: {
         head("A little of everything"); const char *names[]={"Focus","Games","Clock","Connect","Tools","Style"}; const int pages[]={FOCUS,GAMES,CLOCK,CONNECT,TOOLS,SETTINGS};
         for(int i=0;i<6;i++) { button(names[i],84+i%2*154,113+i/2*79,144,63,nav,pages[i]); }
@@ -390,12 +461,35 @@ static void render(void) {
         actions[0] = button("Roll a die", 133, 276, 200, 56, dice_roll, 0);
         back(TOOLS); break;
     case SETTINGS: {
-        head("Make it yours"); const char *colors[]={"Moss","Sky","Peach","Lilac"}; for(int i=0;i<4;i++) cells[i]=button(colors[i],85+i%2*154,89+i/2*58,144,48,theme,i);
-        actions[0]=button("Motion on",85,205,144,48,motion_toggle,0); button("Save pet",239,205,144,48,save_click,0);
-        button("Rename",85,264,144,48,nav,RENAME); button("Controls",239,264,144,48,nav,DEVICE);
-        actions[1]=button("",128,317,210,43,sound_toggle,0);
-        status_label=small("",88,364,290); back(APPS); break;
+        head("Settings");
+        small("Pet color", 120, 88, 226);
+        const char *colors[] = {"Moss", "Sky", "Peach", "Lilac"};
+        for (int i = 0; i < 4; i++) cells[i] = button(colors[i], 61 + i * 87, 116, 83, 46, theme, i);
+        button("Rename", 83, 183, 145, 48, nav, RENAME);
+        actions[0] = button("", 238, 183, 145, 48, motion_toggle, 0);
+        button("Sound", 83, 241, 145, 48, nav, SOUND);
+        button("Controls", 238, 241, 145, 48, nav, DEVICE);
+        button("Save pet", 160, 300, 146, 44, save_click, 0);
+        status_label = small("", 76, 350, 314);
+        button("Apps", 116, 384, 112, 44, nav, APPS);
+        primary(button("Home", 238, 384, 112, 44, nav, HOME));
+        break;
     }
+    case SOUND:
+        head("Pet sounds");
+        small("Volume", 133, 101, 200);
+        live = label_at(root, "", 155, 139, 156, &lv_font_montserrat_40, accent());
+        actions[0] = button("-", 91, 136, 62, 55, change_volume, -PB_VOLUME_STEP);
+        actions[1] = button("+", 313, 136, 62, 55, change_volume, PB_VOLUME_STEP);
+        actions[2] = button("", 125, 212, 216, 51, sound_toggle, 0);
+        actions[3] = button("Test sound", 125, 275, 216, 51, test_sound, 0);
+        primary(actions[3]);
+        lv_obj_set_style_opa(actions[0], LV_OPA_50, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(actions[1], LV_OPA_50, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(actions[3], LV_OPA_50, LV_STATE_DISABLED);
+        status_label = small("", 65, 341, 336);
+        back(SETTINGS);
+        break;
     case RENAME: open_editor(EDIT_NAME); break;
     case DEVICE:
         head("Device controls");
@@ -429,15 +523,40 @@ static void render(void) {
         actions[0]=button("Enable 3 min",113,316,240,52,ble_toggle,0); back(CONNECT); break;
     case REST: lv_obj_set_style_bg_color(root,lv_color_black(),0); button("Wake",173,209,120,48,nav,HOME); break;
     }
+    if (page == HOME || page == SETTINGS) {
+        lv_obj_add_flag(root, LV_OBJ_FLAG_PRESS_LOCK);
+        for (uint32_t i = 0; i < lv_obj_get_child_count(root); ++i) {
+            lv_obj_t *child = lv_obj_get_child(root, i);
+            if (lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE))
+                lv_obj_add_flag(child, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_PRESS_LOCK);
+        }
+    } else lv_obj_remove_flag(root, LV_OBJ_FLAG_PRESS_LOCK);
     redraw=false; first_frame=true; last_refresh=0;
 }
 static void refresh(uint32_t now) {
     char b[100],time_text[9],date[24];
     switch(page) {
     case HOME:
-        text_if_changed(title,preferences.name); snprintf(b,sizeof(b),"Level %u / %s",(unsigned)(1+s.pet.xp/100),s.pet.sleeping?"dreaming":"your little buddy"); text_if_changed(sub,b);
-        if(services.clock_valid) { pb_clock_text(services.epoch,preferences.timezone_minutes,time_text,date); time_text[5]=0; snprintf(b,sizeof(b),"%s%s",time_text,services.wifi_connected?"   Wi-Fi":""); } else snprintf(b,sizeof(b),"A little life in your pocket"); text_if_changed(status_label,b);
-        text_if_changed(live,s.pet.sleeping?"A little nap, a little dream.":(int32_t)(mood_until-now)>0?(mood==1?"Nom nom. Thank you!":"You make my day."):s.pet.food<25?"A snack would be lovely.":"Tap me. I like you already.");
+        if (strcmp(lv_label_get_text(title), preferences.name)) {
+            size_t len = strlen(preferences.name);
+            const lv_font_t *font = &lv_font_montserrat_40;
+            if (lv_text_get_width(preferences.name, len, font, 0) > 228) {
+                font = &lv_font_montserrat_20;
+                if (lv_text_get_width(preferences.name, len, font, 0) > 282) font = &lv_font_montserrat_16;
+            }
+            lv_obj_set_style_text_font(title, font, 0);
+            lv_obj_set_y(title, font == &lv_font_montserrat_40 ? 25 : 43);
+            lv_label_set_text(title, preferences.name);
+        }
+        if (services.clock_valid) {
+            pb_clock_text(services.epoch, preferences.timezone_minutes, time_text, date);
+            time_text[5] = 0;
+            snprintf(b, sizeof(b), "Level %u  /  %s%s", (unsigned)(1 + s.pet.xp/100), time_text,
+                     services.wifi_connected ? "  /  Wi-Fi" : "");
+        } else snprintf(b, sizeof(b), "Level %u  /  %s", (unsigned)(1 + s.pet.xp/100),
+                        s.pet.sleeping ? "Dreaming" : "Awake");
+        text_if_changed(sub, b);
+        text_if_changed(live,s.pet.sleeping?"A little nap, a little dream.":pet_reacting(now)?(mood==1?"Nom nom. Thank you!":"You make my day."):s.pet.food<25?"A snack would be lovely.":"Tap me. I like you already.");
         lv_bar_set_value(bars[0],s.pet.food,LV_ANIM_OFF); lv_bar_set_value(bars[1],s.pet.joy,LV_ANIM_OFF); lv_bar_set_value(bars[2],s.pet.energy,LV_ANIM_OFF); button_text(actions[2],s.pet.sleeping?"Wake":"Nap"); break;
     case FOCUS: {
         unsigned sec=s.timer.duration?(s.timer.remaining+999)/1000:preferences.focus_minutes*60;
@@ -454,7 +573,27 @@ static void refresh(uint32_t now) {
     case STOPWATCH: { unsigned sec=stopwatch_ms/1000; snprintf(b,sizeof(b),"%02u:%02u.%u",sec/60,sec%60,(unsigned)(stopwatch_ms/100)%10); text_if_changed(live,b); button_text(actions[0],stopwatch_running?"Pause":"Start"); break; }
     case BREATHE: text_if_changed(live,breath_ms%14000<4000?"Breathe in":breath_ms%14000<8000?"Hold gently":"Breathe out"); break;
     case SETTINGS:
-        if(cached_theme!=s.pet.theme) { for(int i=0;i<4;i++) { lv_obj_set_style_bg_color(cells[i],lv_color_hex(s.pet.theme==i?accent():0x243029),0); lv_obj_set_style_text_color(cells[i],lv_color_hex(s.pet.theme==i?0x15221b:0xf3f3ed),0); } cached_theme=s.pet.theme; } button_text(actions[0],motion?"Motion on":"Motion off"); button_text(actions[1],controls.sound_muted?"Pet sounds: Off":"Pet sounds: On"); text_if_changed(status_label,services.sound_failed && !controls.sound_muted?"Speaker unavailable":services.save_ok?"Pet saved locally":"Save unavailable / session only"); break;
+        if (cached_theme != s.pet.theme) {
+            for (int i = 0; i < 4; i++) {
+                bool selected = s.pet.theme == i;
+                lv_obj_set_style_bg_color(cells[i], lv_color_hex(selected ? accent() : 0x243029), 0);
+                lv_obj_set_style_text_color(cells[i], lv_color_hex(selected ? 0x15221b : 0xf3f3ed), 0);
+            }
+            cached_theme = s.pet.theme;
+        }
+        button_text(actions[0], motion ? "Motion on" : "Motion off");
+        text_if_changed(status_label, services.save_ok ? "Pet saved locally" : "Save unavailable / session only");
+        break;
+    case SOUND:
+        snprintf(b, sizeof(b), "%u%%", (unsigned)controls.sound_volume);
+        text_if_changed(live, b);
+        lv_obj_set_state(actions[0], LV_STATE_DISABLED, controls.sound_volume <= PB_VOLUME_STEP);
+        lv_obj_set_state(actions[1], LV_STATE_DISABLED, controls.sound_volume >= PB_VOLUME_MAX);
+        button_text(actions[2], controls.sound_muted ? "Unmute" : "Mute");
+        lv_obj_set_state(actions[3], LV_STATE_DISABLED, controls.sound_muted || services.sound_busy);
+        text_if_changed(status_label, controls.sound_muted ? "Muted" : services.sound_busy ? "Sending chirp..."
+                        : services.sound_failed ? "Speaker unavailable" : "Listen on the speaker");
+        break;
     case DEVICE:
         snprintf(b, sizeof(b), brightness_failed ? "Brightness unavailable" : "Brightness %u%%", (unsigned)requested_brightness);
         text_if_changed(live, b);
@@ -476,7 +615,7 @@ static void refresh(uint32_t now) {
 }
 static void command_apply(const pb_command *command) {
     switch(command->kind) {
-    case 'P': if (!controls.sound_muted) pb_services_sound(1); pb_care(&s,1); mood=2; mood_until=lv_tick_get()+2400; break;
+    case 'P': if (!controls.sound_muted) pb_services_sound(1, controls.sound_volume); pb_care(&s,1); mood=2; mood_until=lv_tick_get()+REACTION_MS; break;
     case 'N': snprintf(preferences.name,sizeof(preferences.name),"%s",command->name); break;
     case 'C': s.pet.theme=(uint8_t)command->value; if(page==HOME) redraw=true; break;
     case 'E': preferences.eyes=(uint8_t)command->value; break;
@@ -499,7 +638,7 @@ static void tick(lv_timer_t *timer) {
     if(redraw) render();
     if(first_frame || !last_refresh || (uint32_t)(now-last_refresh)>=100) { refresh(now); last_refresh=now; first_frame=false; }
     if (page == DICE && rolling) animate_die(now);
-    if(page==HOME&&(uint32_t)(now-last_face)>=80) { animate_pet(now); last_face=now; }
+    if(page==HOME&&(uint32_t)(now-last_face)>=40) { animate_pet(now); last_face=now; }
     if((uint32_t)(now-last_save)>=30000) { last_save=now; save_pet(); }
 }
 
@@ -522,6 +661,9 @@ void pebble_ui_start(void) {
     brightness_pending = true;
     lv_display_add_event_cb(display, apply_brightness, LV_EVENT_FLUSH_WAIT_FINISH, NULL);
     root=lv_screen_active(); lv_obj_remove_flag(root,LV_OBJ_FLAG_SCROLLABLE); lv_obj_set_style_pad_all(root,0,0);
+    lv_obj_add_event_cb(root, page_swipe, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(root, page_swipe, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(root, page_swipe, LV_EVENT_RELEASED, NULL);
     last_tick=last_save=lv_tick_get();
     for(lv_indev_t *input=lv_indev_get_next(NULL);input;input=lv_indev_get_next(input)) { lv_timer_t *read=lv_indev_get_read_timer(input); if(read) lv_timer_set_period(read,16); }
     lv_timer_t *refresh_timer=lv_display_get_refr_timer(display); if(refresh_timer) lv_timer_set_period(refresh_timer,33);
