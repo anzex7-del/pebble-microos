@@ -80,7 +80,15 @@
   const companion=PebbleCompanion.createClient(navigator.bluetooth,()=>{linkStatus.textContent='Disconnected. Enable Bluetooth on your Pebble to reconnect.'; updateLink();});
   const usbButton = $('connect-usb');
   const usb = createPebbleUsb(navigator.serial, () => { linkStatus.textContent='USB disconnected.'; updateLink(); });
+  const contacts = createContactEditor(usb, $, async action => {
+    if (transferring) return;
+    transferring = true;
+    updateLink();
+    try { await action(); }
+    finally { transferring = false; updateLink(); }
+  }, message => window.confirm(message));
   function updateLink() {
+    contacts.update(usb.connected(), transferring);
     const bluetooth = companion.connected(), online = bluetooth || usb.connected();
     deviceButtons.forEach(b => b.disabled = !online || transferring);
     $('sync-clock').disabled = $('pat-device').disabled = !bluetooth || transferring;
@@ -97,7 +105,7 @@
   usbButton.addEventListener('click', () => transfer(async () => {
     linkStatus.textContent = 'Choose the USB download port (A)…';
     await usb.connect();
-  }, 'Connected to Pebble over USB. Choose Send this design.'));
+  }, 'Connected to Pebble over USB.'));
   $('send-pet').addEventListener('click',()=>transfer(async()=>{profile=fromForm();update();await (usb.connected() ? usb : companion).send(PebbleCompanion.profileCommands(profile),(done,total)=>{linkStatus.textContent=`Sending your design: ${done}/${total} confirmed…`;});},'Design applied on Pebble. Wait two seconds before switching it off.'));
   $('sync-clock').addEventListener('click',()=>transfer(()=>companion.send(PebbleCompanion.clockCommands()),'Clock and timezone synced from this computer.'));
   $('pat-device').addEventListener('click',()=>transfer(()=>companion.send(['P']),'A little pat, delivered.'));

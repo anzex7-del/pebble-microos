@@ -60,6 +60,7 @@ Read [hardware and build instructions](docs/HARDWARE_AND_BUILD.md) before any ph
 | Persistence | Browser local storage | Versioned CRC save + Tuya KV adapter, untested on flash |
 | Screen rest | Dark preview | Black screen only; not deep sleep |
 | Wi-Fi / BLE | Studio BLE settings bridge; no radio simulation | Station connection / companion service; hardware testing pending |
+| Contact QR codes | USB editor in Pet Studio | Five labeled codes for links or text, available offline under Apps → Tools → Contact QR |
 | Pet sounds | Device only | Feed, Pat and Nap/Wake chirps. Settings → Sound has a test button, saved volume and mute. Physical playback pending. |
 | IMU motion, battery percentage, OTA | Not simulated as working | Not implemented |
 

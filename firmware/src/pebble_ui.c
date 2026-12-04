@@ -1,16 +1,18 @@
 /* Retained LVGL controls: navigation rebuilds a page; interactions update it in place. */
 #include "pebble.h"
+#include "pebble_contacts.h"
 #include "pebble_profile.h"
 #include "pebble_usb.h"
 #include "pebble_services.h"
 #include "lvgl.h"
+#include "src/libs/qrcode/qrcodegen.h"
 #include "tal_api.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 
-enum { HOME, APPS, FOCUS, GAMES, TTT, MEMORY, CATCH, STOPWATCH, BREATHE, DICE, SETTINGS, REST, CLOCK, CLOCK_SET, TOOLS, CONNECT, WIFI, WIFI_JOIN, BLUETOOTH, DEVICE, RENAME, SOUND };
+enum { HOME, APPS, FOCUS, GAMES, TTT, MEMORY, CATCH, STOPWATCH, BREATHE, DICE, SETTINGS, REST, CLOCK, CLOCK_SET, TOOLS, CONNECT, WIFI, WIFI_JOIN, BLUETOOTH, DEVICE, RENAME, SOUND, CONTACTS, CONTACT_QR };
 static pb_state s;
 static pb_preferences preferences;
 static pb_controls_settings controls;
@@ -34,6 +36,8 @@ static lv_obj_t *editor, *editor_input, *editor_hint, *keyboard;
 static char selected_ssid[33];
 static unsigned listed_count;
 static bool listed_scanning;
+static unsigned contact_slot;
+static uint32_t contact_generation;
 static lv_point_t swipe_start;
 static bool swipe_dragged;
 enum { PET_Y = 97, REACTION_MS = 2400 };
@@ -397,6 +401,77 @@ static void make_wifi_form(void) {
     primary(button("Connect",109,356,118,48,connect_wifi,0)); button("Cancel",239,356,118,48,nav,WIFI);
     open_editor(selected_ssid[0] ? EDIT_PASSWORD : EDIT_SSID);
 }
+static void open_contact(lv_event_t *event) {
+    contact_slot = (unsigned)(uintptr_t)lv_event_get_user_data(event);
+    requested_page = CONTACT_QR;
+}
+
+static void fit_contact_label(lv_obj_t *label_obj, int width) {
+    const char *text = lv_label_get_text(label_obj);
+    const lv_font_t *font = &lv_font_montserrat_20;
+    if (lv_text_get_width(text, strlen(text), font, 0) > width)
+        font = &lv_font_montserrat_16;
+    lv_obj_set_size(label_obj, width, lv_font_get_line_height(font));
+    lv_obj_set_style_text_font(label_obj, font, 0);
+    lv_obj_set_style_text_align(label_obj, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(label_obj, LV_LABEL_LONG_DOT);
+}
+
+static void make_contacts(void) {
+    head("Contact QR");
+    pb_contact contact;
+    int rows = 0;
+    bool available = true;
+    for (unsigned slot = 0; slot < PB_CONTACT_COUNT; ++slot) {
+        if (!pb_contacts_get(slot, &contact)) {
+            available = false;
+            continue;
+        }
+        if (!contact.label[0]) continue;
+        lv_obj_t *row = button(contact.label, 83, 95 + rows * 54, 300, 48, open_contact, slot);
+        fit_contact_label(lv_obj_get_child(row, 0), 270);
+        ++rows;
+    }
+    if (!rows) {
+        label(available ? "No contacts saved" : "Contacts unavailable", 74, 180, 318);
+        if (available) small("Add a contact in Pet Studio.", 75, 223, 316);
+    } else if (!available) small("Some slots unavailable", 90, 350, 286);
+    back(TOOLS);
+}
+
+static void make_contact_qr(void) {
+    enum { panel_size = 288, quiet_modules = 4 };
+    pb_contact contact;
+    if (!pb_contacts_get(contact_slot, &contact) || !contact.label[0]) {
+        head("Contact QR");
+        label("Contact unavailable", 74, 194, 318);
+        back(CONTACTS);
+        return;
+    }
+    title = label(contact.label, 100, 47, 266);
+    fit_contact_label(title, 266);
+    size_t len = strlen(contact.payload);
+    int version = qrcodegen_getMinFitVersion(qrcodegen_Ecc_MEDIUM, len);
+    int modules = qrcodegen_version2size(version);
+    bool ready = false;
+    if (modules > 0) {
+        /* Size the encoder's canvas to whole modules. The surrounding white
+         * panel supplies at least four more modules on every side. */
+        int scale = panel_size / (modules + 2 * quiet_modules);
+        int pixels = scale * modules;
+        lv_obj_t *panel = shape(root, 89, 89, panel_size, panel_size, 0, 0xffffff);
+        lv_obj_t *qr = lv_qrcode_create(panel);
+        lv_qrcode_set_size(qr, pixels);
+        lv_draw_buf_t *buf = lv_canvas_get_draw_buf(qr);
+        ready = buf && (int)buf->header.w == pixels &&
+                lv_qrcode_update(qr, contact.payload, len) == LV_RESULT_OK;
+        if (ready) lv_obj_center(qr);
+        else lv_obj_delete(panel);
+    }
+    if (!ready) label("QR unavailable", 74, 194, 318);
+    back(CONTACTS);
+}
+
 static void render(void) {
     live=sub=status_label=aux_label=title=pet_group=pet_body=pet_mouth=pet_extra=NULL;
     memset(cells,0,sizeof(cells)); memset(actions,0,sizeof(actions)); memset(bars,0,sizeof(bars));
@@ -406,6 +481,7 @@ static void render(void) {
     rolling = false;
     lv_obj_clean(root); lv_obj_set_style_bg_color(root,lv_color_hex(0x0b1410),0); lv_obj_set_style_text_font(root,&lv_font_montserrat_20,0);
     char b[100];
+    if (page == CONTACTS || page == CONTACT_QR) contact_generation = pb_contacts_generation();
     switch(page) {
     case HOME: {
         title = label("", 83, 28, 300);
@@ -447,7 +523,10 @@ static void render(void) {
     case CATCH:
         head("Catch a spark"); live=small("",90,84,286); for(int i=0;i<6;i++) cells[i]=button("",116+i%3*80,127+i/3*80,72,70,catch_hit,i); actions[0]=button("Start",153,307,160,47,catch_start,0); back(GAMES); break;
     case TOOLS:
-        head("Everyday tools"); button("Stopwatch",85,125,144,65,nav,STOPWATCH); button("Breathe",239,125,144,65,nav,BREATHE); button("Dice",85,212,144,65,nav,DICE); button("Screen rest",239,212,144,65,nav,REST); back(APPS); break;
+        head("Everyday tools"); button("Stopwatch",85,125,144,65,nav,STOPWATCH); button("Breathe",239,125,144,65,nav,BREATHE); button("Dice",85,212,144,65,nav,DICE); button("Screen rest",239,212,144,65,nav,REST);
+        button("Contact QR", 145, 297, 176, 52, nav, CONTACTS); back(APPS); break;
+    case CONTACTS: make_contacts(); break;
+    case CONTACT_QR: make_contact_qr(); break;
     case STOPWATCH:
         head("A moment, measured"); live=label_at(root,"",70,155,326,&lv_font_montserrat_40,accent()); actions[0]=button("Start",103,249,124,58,sw_toggle,0); button("Reset",239,249,124,58,sw_reset,0); back(TOOLS); break;
     case BREATHE:
@@ -536,6 +615,10 @@ static void render(void) {
 static void refresh(uint32_t now) {
     char b[100],time_text[9],date[24];
     switch(page) {
+    case CONTACTS:
+    case CONTACT_QR:
+        if (pb_contacts_generation() != contact_generation) redraw = true;
+        break;
     case HOME:
         if (strcmp(lv_label_get_text(title), preferences.name)) {
             size_t len = strlen(preferences.name);

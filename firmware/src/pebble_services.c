@@ -1,5 +1,6 @@
 /* Radio and flash work never runs in the LVGL input/render thread. */
 #include "pebble_services.h"
+#include "pebble_contacts.h"
 #include "pebble_profile.h"
 #include "pebble_sound.h"
 #include <stddef.h>
@@ -305,6 +306,7 @@ void pb_services_init(pb_state *state, pb_preferences *preferences, pb_controls_
     tal_kv_cfg_t cfg={.seed="pebblelocal2026",.key="pebblekvlocalv1"};
     storage_ok=(tal_kv_init(&cfg)==OPRT_OK);
     if(storage_ok) {
+        pb_contacts_init();
         uint8_t *data=NULL; size_t size=0;
         if(tal_kv_get("pebble.v1",&data,&size)==OPRT_OK) { pb_load(state,data,size); tal_kv_free(data); }
         if(tal_kv_get("pebble.prefs.v1",&data,&size)==OPRT_OK) {

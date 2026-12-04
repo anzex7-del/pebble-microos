@@ -12,9 +12,9 @@ static void run(void *arg) {
     tal_log_init(TAL_LOG_LEVEL_DEBUG,4096,(TAL_LOG_OUTPUT_CB)tkl_log_output);
     PR_NOTICE("Pebble microOS %s / T5AI preview",PB_FIRMWARE_VERSION);
     if(board_register_hardware()!=OPRT_OK) { PR_ERR("Board initialization failed"); return; }
-    pb_usb_start();
     lv_vendor_init(DISPLAY_NAME);
     lv_vendor_disp_lock(); pebble_ui_start(); lv_vendor_disp_unlock();
+    pb_usb_start();
     lv_vendor_start(5,1024*12);
     tal_thread_delete(app_thread); app_thread=NULL;
 }

@@ -45,6 +45,14 @@ This is a BLE GATT companion link. It does not provide Bluetooth audio, Classic 
 
 If a transfer fails, the page reports how many settings the device confirmed. Reconnect and send again. Finish Wi-Fi scans before transferring; radio operations share the background worker. The device echoes the full applied command, so a successful GATT write alone is never shown as an applied setting.
 
+## Contact QR codes
+
+Connect Pet Studio through USB channel A, expand **Contact QR codes**, select one of the five slots, and load it from Pebble. Give it a short label and enter the exact link or text someone should scan. Use a full address such as `https://example.org/me` for a social profile or website. Saving or removing affects only the selected slot. A save confirmation means the device has written the change to flash.
+
+On Pebble, open **Apps → Tools → Contact QR** and tap a label. Show the code to a phone camera. The device can display saved codes offline. Labels accept up to 24 printable ASCII characters and contents accept up to 192 UTF-8 bytes, including line breaks.
+
+Studio reads and writes these slots only over USB. A current handshake enables `PEBBLE QR GET <1–5>` and `PEBBLE QR PUT <1–5> <labelHex>:<payloadHex>`. GET returns `PEBBLE QR DATA <slot> <labelHex>:<payloadHex>`. PUT returns `PEBBLE QR SAVED <slot>` after storage succeeds. Two empty fields (`:`) clear a slot.
+
 ## Developer protocol
 
 The pinned TAL BLE v2 service is `0xFD50`. Device name: `Pebble`.

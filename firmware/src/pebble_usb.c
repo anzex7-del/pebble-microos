@@ -17,11 +17,42 @@ static void write_line(const char *line) {
     tal_uart_write(USB_UART, (const uint8_t *)line, strlen(line));
 }
 
+static void contact_request(const char *args)
+{
+    bool get = strncmp(args, "GET ", 4) == 0;
+    if ((!get && strncmp(args, "PUT ", 4) != 0) || args[4] < '1' || args[4] > '5') {
+        write_line("PEBBLE ERR\n");
+        return;
+    }
+    unsigned slot_index = (unsigned)(args[4] - '1');
+    pb_contact contact;
+    if (get && args[5] == 0 && pb_contacts_get(slot_index, &contact)) {
+        /* Send from one buffer so this frame is never split by another reply. */
+        char reply[sizeof("PEBBLE QR DATA 5 ") + PB_CONTACT_WIRE_MAX + 1];
+        int prefix = snprintf(reply, sizeof(reply), "PEBBLE QR DATA %c ", args[4]);
+        pb_contact_encode(&contact, reply + prefix);
+        strcat(reply, "\n");
+        write_line(reply);
+    } else if (!get && args[5] == ' ' && pb_contact_decode(args + 6, &contact) &&
+               pb_contacts_set(slot_index, &contact)) {
+        char reply[sizeof("PEBBLE QR SAVED 5\n")];
+        snprintf(reply, sizeof(reply), "PEBBLE QR SAVED %c\n", args[4]);
+        write_line(reply);
+    } else {
+        write_line("PEBBLE ERR\n");
+    }
+}
+
 static void handle_line(const char *line, bool *identified, uint32_t *last_hello, uint32_t now) {
     if (!strcmp(line, "PEBBLE HELLO 1")) {
         *identified = true;
         *last_hello = now;
         write_line("PEBBLE READY 1\n");
+        return;
+    }
+    if (!strncmp(line, "PEBBLE QR ", 10)) {
+        if (*identified && now - *last_hello < 30000) contact_request(line + 10);
+        else write_line("PEBBLE ERR\n");
         return;
     }
     static const char prefix[] = "PEBBLE SET ";
@@ -87,7 +118,7 @@ static void run_usb(void *arg) {
 void pb_usb_start(void) {
     /* TAL registers the T5 RX interrupt and buffers its bytes for this task. */
     TAL_UART_CFG_T cfg = {0};
-    cfg.rx_buffer_size = 256;
+    cfg.rx_buffer_size = 1024;
     cfg.base_cfg.baudrate = 115200;
     cfg.base_cfg.databits = TUYA_UART_DATA_LEN_8BIT;
     cfg.base_cfg.stopbits = TUYA_UART_STOP_LEN_1BIT;
@@ -96,7 +127,7 @@ void pb_usb_start(void) {
     if (tal_mutex_create_init(&lock) != OPRT_OK) {
         tal_uart_deinit(USB_UART); lock = NULL; return;
     }
-    THREAD_CFG_T task = {.stackDepth = 3072, .priority = THREAD_PRIO_1, .thrdname = "pebble_usb"};
+    THREAD_CFG_T task = {.stackDepth = 5120, .priority = THREAD_PRIO_1, .thrdname = "pebble_usb"};
     if (tal_thread_create_and_start(&worker, NULL, NULL, run_usb, NULL, &task) != OPRT_OK) {
         tal_mutex_release(lock); lock = NULL; tal_uart_deinit(USB_UART);
         PR_ERR("Pebble USB task unavailable");

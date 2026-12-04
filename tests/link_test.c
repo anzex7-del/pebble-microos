@@ -39,7 +39,7 @@ int main(void) {
     const char *wire = "PEBBLE HELLO 1\n";
     for (size_t i=0; wire[i]; ++i) assert(pb_usb_line_feed(&usb, wire[i]) == (wire[i]=='\n'));
     assert(!strcmp(usb.text, "PEBBLE HELLO 1"));
-    for (unsigned i=0; i<80; ++i) assert(!pb_usb_line_feed(&usb, 'X'));
+    for (size_t i=0; i<sizeof(usb.text); ++i) assert(!pb_usb_line_feed(&usb, 'X'));
     assert(!pb_usb_line_feed(&usb, '\n'));
     assert(!pb_usb_line_feed(&usb, 0));
     assert(!pb_usb_line_feed(&usb, '\n'));

@@ -30,6 +30,7 @@ Clock loses time on cold boot until resynced. Hardware RTC, deep sleep, battery 
 - TuyaOpen pinned at `cc6b7cdc35f0168186859c02b4979e9580b3a760`.
 
 ## Next step
+The contact QR update supports five independently saved USB-editable codes under Apps → Tools → Contact QR. On hardware, save a link from Studio, scan it with the iPhone camera, reboot, and verify that removing one entry preserves the others.
 The follow-up changes UART0 receive handling, moves audio off the radio worker, adds saved volume and a speaker test, and links the pet face and Settings with a horizontal swipe. On the device, apply a design over USB channel A, play Settings → Sound → Test sound at two volumes, then mute and reboot. Swipe starting on a care button and check that it changes pages without caring for the pet. Also repeat the taps and animations that previously glitched. GPS/Find My is deferred.
 
 Studio desktop/mobile layouts and reactions were checked. After the Pages asset fingerprinting change (`c2aa823`), a live Edge check of `studio.js?v=5e8693f66d74` exported 1080×1350 PNGs for Moss/Happy and Lilac/Loved. Both showed the bunny’s inner ear and cream belly, with the selected body color and reaction-specific cheeks. Core sanitizer tests, eight Python tests and mocked browser/BLE tests passed in their respective local/CI checks.
